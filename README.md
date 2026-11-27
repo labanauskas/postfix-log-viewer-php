@@ -1,7 +1,11 @@
 # Postfix Log Viewer with PHP
 
-Small PHP + nginx + SQLite app (no frameworks) for browsing `/var/log/mail.log`, with a daily e-mail summary.
-UI: custom AdminKit-style design (`assets/admin.css`), DM Sans / DM Mono fonts and Tabler icons, all served locally from `app/public/assets/` (no CDN).
+Small PHP + nginx + SQLite app (no frameworks) for browsing Postfix `/var/log/mail.log`, with charts and
+daily / weekly / monthly e-mail reports.
+UI: custom AdminKit-style design (`assets/admin.css`), DM Sans / DM Mono fonts and Tabler icons, all served
+locally from `app/public/assets/` (no CDN).
+
+Current version: see `app/VERSION` (shown at the bottom of the side menu). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## Run
 
@@ -41,8 +45,9 @@ What an update does:
 
 1. Unpacks the package to a temp folder and checks every PHP file with the app's own PHP image.
    A package with errors is refused before anything changes.
-2. Shows what will change (files, `docker-compose.yml` diff, new `.env.example` settings) and asks to confirm.
-3. Backs up `app/`, `docker/`, `docker-compose.yml`, `README.md`, `.env.example` to `backups/`
+2. Shows the version change and what will change (files, `docker-compose.yml` diff, new `.env.example` settings)
+   and asks to confirm.
+3. Backs up `app/`, `docker/`, `docker-compose.yml`, `README.md`, `CHANGELOG.md`, `.env.example` to `backups/`
    (last 10 kept, `KEEP_BACKUPS=20 ./deploy.sh ...` to change).
 4. Copies the new files in place. **`.env` and `data/` are never touched.**
 5. Restarts only what is needed: rebuilds the PHP image if `docker/php/` or `docker-compose.yml` changed,
@@ -53,7 +58,7 @@ Other commands and options:
 
 | Command | |
 |---|---|
-| `./deploy.sh status` | containers, health check, git state, last deployment |
+| `./deploy.sh status` | version, containers, health check, git state, last deployment |
 | `./deploy.sh backups` | list backups and the deployment log |
 | `./deploy.sh backup [--with-db]` | backup now |
 | `./deploy.sh rollback [backup-....tar.gz]` | restore the newest or a named backup |
@@ -71,21 +76,36 @@ The first time, copy `deploy.sh` from the package into the app folder by hand; a
 - Status per message: **Delivered**, **Deferred**, **Bounced**, **Rejected**, **Error**, **Warning**, **Queued/Other**.
   `NOQUEUE: reject` / `milter-reject` lines and `warning/error/fatal/panic` lines appear as separate entries.
 - Stat cards, status filter, search (sender, recipient, queue ID, Message-ID, client, reason), paging, sort by time.
+- Charts: "Status share" donut and "Mail per hour" stacked bars. Click a donut segment / legend row to filter by
+  status, or an hour bar to filter by hour. Drawn in SVG/CSS, no chart library.
 - Click a row: drawer with summary, per-recipient status (relay, DSN, delay, response), related bounce
   notification, and the raw log lines.
 - Settings: daily report on/off, send time, weekdays, covered day (previous day / current day),
-  recipients, subject (`{date}`, `{host}`), problem list size, SMTP (none / STARTTLS / SSL, auth),
-  test e-mail, "send report now" for any date, history of runs.
+  recipients, subject (`{date}`, `{host}`, `{period}`), problem list size, charts on/off,
+  SMTP (none / STARTTLS / SSL, auth), test e-mail, "send report now" (day, week ending, month of),
+  history of runs.
+- Weekly report (chosen weekday, covers the 7 days before) and monthly report (1st of the month, covers the
+  previous month): totals, per-day table, top senders/domains/problems. Same recipients, time and SMTP as the
+  daily report. The scheduler indexes each finished day, so these reports keep data after the log is rotated;
+  the cache keeps at least 14 (weekly) / 62 (monthly) days.
+- Top bar: light/dark theme and the user menu (Settings, Sign out). Side menu: navigation and app version.
+- Reports include chart images (status donut + mail per hour, or per day for weekly/monthly), made on the
+  server with PHP GD and embedded in the e-mail (no external chart service). "Include charts" in Settings.
 
 ## Layout
 
 | Path | Purpose |
 |---|---|
 | `docker-compose.yml` | `nginx`, `php` (php-fpm), `scheduler` (same image, sends reports); all on host network |
+| `app/VERSION` | app version, shown in the sidebar and by `deploy.sh` |
 | `app/public/` | web root: `index.php` (log), `settings.php`, `login.php`, `api.php`, `assets/` |
 | `app/src/logparser.php` | log scan, status logic, SQLite cache and queries |
-| `app/src/report.php`, `mailer.php` | report builder, SMTP client |
-| `app/bin/scheduler.php` | loop: sends due report, purges old cache |
+| `app/src/report.php`, `mailer.php`, `charts.php` | report builder, SMTP client, PNG charts (GD) |
+| `app/src/web.php` | session, login, CSRF, security headers, page layout |
+| `app/bin/scheduler.php` | loop: sends due reports, indexes yesterday, purges old cache |
+| `docker/php/Dockerfile` | php-fpm image (Alpine) with GD + FreeType and DejaVu fonts |
+| `deploy.sh` | update / rollback tool (see above) |
+| `backups/` | created by `deploy.sh`; not in git |
 | `data/app.db` | SQLite: settings, parsed-day cache, report history |
 
 ## Notes
@@ -107,6 +127,7 @@ The first time, copy `deploy.sh` from the package into the app folder by hand; a
   rate-limited per client IP. Behind a reverse proxy all clients share one IP, so 8 bad logins lock
   everyone out for 10 minutes.
 - Behind an HTTPS reverse proxy that sends `X-Forwarded-Proto: https`, the session cookie is marked Secure.
-- Pages send a strict Content-Security-Policy (no external scripts, styles or fonts).
+- Pages send a strict Content-Security-Policy (no external scripts, styles or fonts, no inline scripts).
+- Sign out is a POST with a CSRF token (from the user menu); opening `logout.php` directly does nothing.
 - SMTP password is stored in plain text in `data/app.db`. Protect the `data/` directory.
 - Logs are never modified. Retention only purges the SQLite cache.

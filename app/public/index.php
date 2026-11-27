@@ -8,10 +8,12 @@ $today = date('Y-m-d');
 $date = valid_date((string)($_GET['date'] ?? '')) ? (string)$_GET['date'] : $today;
 $status = isset(STATUS_LABELS[(string)($_GET['status'] ?? '')]) || ($_GET['status'] ?? '') === 'problems'
     ? (string)$_GET['status'] : '';
+$hour = isset($_GET['hour']) && preg_match('/^\d{1,2}$/', (string)$_GET['hour']) && (int)$_GET['hour'] < 24
+    ? (int)$_GET['hour'] : -1;
 
 layout_start('Mail log', 'logs');
 ?>
-    <div class="page active" id="page" data-date="<?= h($date) ?>" data-today="<?= h($today) ?>" data-status="<?= h($status) ?>">
+    <div class="page active" id="page" data-date="<?= h($date) ?>" data-today="<?= h($today) ?>" data-status="<?= h($status) ?>" data-hour="<?= $hour ?>">
 
       <div class="page-header">
         <div>
@@ -63,6 +65,41 @@ layout_start('Mail log', 'logs');
         <div class="stat-card clickable" role="listitem" data-filter="queued" tabindex="0">
           <div class="stat-label"><i class="ti ti-hourglass" aria-hidden="true"></i> Queued / other</div>
           <div class="stat-value" data-stat="queued">–</div>
+        </div>
+      </div>
+
+      <div class="charts-row">
+        <div class="chart-card chart-donut" id="donutChart">
+          <div class="chart-head">
+            <span class="chart-title"><i class="ti ti-chart-donut" aria-hidden="true"></i> Status share</span>
+          </div>
+          <div class="donut-body">
+          <div class="donut-wrap">
+            <svg class="donut" id="donutSvg" viewBox="0 0 120 120" role="img" aria-label="Share of entries by status"></svg>
+            <div class="donut-center" aria-hidden="true">
+              <div class="donut-total" id="donutTotal">0</div>
+              <div class="donut-sub" id="donutSub">entries</div>
+            </div>
+          </div>
+          <ul class="donut-legend" id="donutLegend"></ul>
+          </div>
+        </div>
+        <div class="chart-card chart-hours" id="hourChart">
+          <div class="chart-head">
+            <span class="chart-title"><i class="ti ti-chart-bar" aria-hidden="true"></i> Mail per hour</span>
+            <span class="chart-legend" aria-hidden="true">
+              <span><i class="sw sw-sent"></i>Delivered</span>
+              <span><i class="sw sw-deferred"></i>Deferred</span>
+              <span><i class="sw sw-failed"></i>Bounced / rejected / error</span>
+              <span><i class="sw sw-other"></i>Other</span>
+            </span>
+            <button class="btn btn-ghost btn-xs" id="hourClear" type="button" hidden><i class="ti ti-x" aria-hidden="true"></i> <span id="hourClearText">Clear hour</span></button>
+          </div>
+          <div class="chart-body">
+            <div class="chart-yaxis" aria-hidden="true"><span id="hourMax">0</span><span>0</span></div>
+            <div class="chart-bars" id="hourBars" role="group" aria-label="Entries per hour. Click an hour to filter the table."></div>
+          </div>
+          <div class="chart-axis" aria-hidden="true" id="hourAxis"></div>
         </div>
       </div>
 

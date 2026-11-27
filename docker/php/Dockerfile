@@ -5,6 +5,13 @@ ARG LOG_GID=4
 # php-fpm listens on 127.0.0.1 only (host network); port is read from the environment at start
 ENV PHP_FPM_PORT=9000
 
+# GD (+ FreeType) and DejaVu fonts: chart images in the e-mail reports
+RUN apk add --no-cache libpng freetype font-dejavu \
+ && apk add --no-cache --virtual .gd-build libpng-dev freetype-dev \
+ && docker-php-ext-configure gd --with-freetype \
+ && docker-php-ext-install -j"$(nproc)" gd \
+ && apk del .gd-build
+
 RUN apk add --no-cache tzdata \
  && if ! getent group "${LOG_GID}" >/dev/null; then addgroup -g "${LOG_GID}" -S hostlog; fi \
  && LOG_GROUP="$(getent group "${LOG_GID}" | cut -d: -f1)" \

@@ -36,7 +36,8 @@ try {
             (string)($_GET['q'] ?? ''),
             (string)($_GET['dir'] ?? 'desc'),
             (int)($_GET['page'] ?? 1),
-            (int)($_GET['per'] ?? 50)
+            (int)($_GET['per'] ?? 50),
+            isset($_GET['hour']) && $_GET['hour'] !== '' ? (int)$_GET['hour'] : -1
         );
         $st = db()->prepare('SELECT parsed_at, lines FROM day_index WHERE date = ?');
         $st->execute([$date]);
@@ -44,7 +45,8 @@ try {
         out([
             'date'      => $date,
             'today'     => date('Y-m-d'),
-            'stats'    => day_stats($date),
+            'stats'     => day_stats($date),
+            'hourly'    => hour_stats($date),
             'list'      => $list,
             'parsed_at' => $idx['parsed_at'] ? date('H:i:s', (int)$idx['parsed_at']) : null,
             'lines'     => (int)$idx['lines'],

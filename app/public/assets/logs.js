@@ -9,7 +9,9 @@
     page: 1,
     per: 50,
     dir: 'desc',
+    hour: parseInt(page.dataset.hour, 10),
   };
+  if (!(state.hour >= 0 && state.hour <= 23)) state.hour = -1;
 
   const LABEL = { sent: 'Delivered', deferred: 'Deferred', bounced: 'Bounced', rejected: 'Rejected', error: 'Error', warning: 'Warning', queued: 'Queued', other: 'Other' };
   const BADGE = { sent: 'success', deferred: 'warning', bounced: 'danger', rejected: 'danger', error: 'danger', warning: 'warning', queued: 'info', other: 'muted' };
@@ -33,6 +35,7 @@
       action: 'logs', date: state.date, status: state.status, q: state.q,
       page: state.page, per: state.per, dir: state.dir,
     });
+    if (state.hour >= 0) params.set('hour', String(state.hour));
     if (opts.refresh) params.set('refresh', '1');
     if (!opts.quiet) $('tableSection').classList.add('table-loading');
     try {
@@ -83,6 +86,9 @@
     $('subtitle').textContent = `${state.date}${state.date === TODAY ? ' (today)' : ''} · ${data.lines.toLocaleString()} Postfix lines` +
       (data.parsed_at ? ` · indexed ${data.parsed_at}` : '');
 
+    renderChart(data.hourly || []);
+    renderDonut(st);
+
     const list = data.list;
     const tbody = $('tableBody');
     if (!list.rows.length) {
@@ -93,9 +99,107 @@
 
     const total = list.total;
     const start = (list.page - 1) * list.per;
-    $('tableInfo').textContent = total ? `Showing ${start + 1}–${Math.min(start + list.per, total)} of ${total.toLocaleString()} entries` : '0 entries';
+    $('tableInfo').textContent = (total ? `Showing ${start + 1}–${Math.min(start + list.per, total)} of ${total.toLocaleString()} entries` : '0 entries')
+      + (state.hour >= 0 ? ` · ${hourLabel(state.hour)}` : '');
     renderPagination(list.page, list.pages);
   }
+
+  /* ── hourly chart ── */
+  const SERIES = [
+    ['sent', 'delivered'], ['deferred', 'deferred'], ['failed', 'bounced / rejected / error'], ['other', 'other'],
+  ];
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const hourLabel = (h) => `${pad2(h)}:00–${pad2(h)}:59`;
+
+  (function buildAxis() {
+    let html = '';
+    for (let h = 0; h < 24; h++) html += `<span>${h % 3 === 0 ? pad2(h) : ''}</span>`;
+    $('hourAxis').innerHTML = html;
+  })();
+
+  function renderChart(hourly) {
+    const totals = hourly.map((x) => SERIES.reduce((a, [k]) => a + (x[k] || 0), 0));
+    const max = Math.max(0, ...totals);
+    $('hourMax').textContent = max.toLocaleString();
+    const nowHour = state.date === TODAY ? new Date().getHours() : 24;
+    let html = '';
+    for (let h = 0; h < 24; h++) {
+      const x = hourly[h] || {};
+      const tot = totals[h] || 0;
+      const tip = `${hourLabel(h)}: ${tot.toLocaleString()} entries` +
+        SERIES.filter(([k]) => x[k]).map(([k, name]) => ` · ${x[k].toLocaleString()} ${name}`).join('');
+      const segs = max ? SERIES.map(([k]) => x[k] ? `<span class="seg seg-${k}" style="height:${(x[k] / max * 100).toFixed(2)}%"></span>` : '').join('') : '';
+      const cls = ['chart-col'];
+      if (state.hour === h) cls.push('active');
+      if (state.hour >= 0 && state.hour !== h) cls.push('dim');
+      if (h > nowHour) cls.push('future');
+      html += `<button type="button" class="${cls.join(' ')}" data-hour="${h}" title="${esc(tip)}" aria-label="${esc(tip)}" aria-pressed="${state.hour === h}">${segs}</button>`;
+    }
+    $('hourBars').innerHTML = html;
+    $('hourClear').hidden = state.hour < 0;
+    $('hourClearText').textContent = state.hour >= 0 ? `Hour ${hourLabel(state.hour)}` : 'Clear hour';
+  }
+
+  /* ── status donut ── */
+  const DONUT = [
+    ['sent', 'Delivered'], ['deferred', 'Deferred'], ['bounced', 'Bounced'], ['rejected', 'Rejected'],
+    ['error', 'Errors'], ['warning', 'Warnings'], ['queued', 'Queued / other'],
+  ];
+  const R = 48, CIRC = 2 * Math.PI * R;
+
+  function renderDonut(st) {
+    const vals = DONUT.map(([k]) => (k === 'queued' ? (st.queued || 0) + (st.other || 0) : st[k] || 0));
+    const total = vals.reduce((a, b) => a + b, 0);
+    const msgs = (st.sent || 0) + (st.deferred || 0) + (st.bounced || 0);
+    $('donutTotal').textContent = total.toLocaleString();
+    $('donutSub').textContent = msgs ? `${((st.sent || 0) * 100 / msgs).toFixed(1)}% delivered` : 'entries';
+
+    let svg = `<circle class="donut-track" cx="60" cy="60" r="${R}"></circle>`;
+    let offset = 0;
+    const gap = vals.filter((v) => v > 0).length > 1 ? 1.2 : 0;
+    DONUT.forEach(([k, name], i) => {
+      const v = vals[i];
+      if (!v || !total) return;
+      const len = (v / total) * CIRC;
+      const dash = Math.max(len - gap, 0.6);
+      const filter = k === 'queued' ? 'queued' : k;
+      const dim = state.status && state.status !== filter && !(state.status === 'problems' && ['deferred', 'bounced', 'rejected', 'error'].includes(k));
+      svg += `<circle class="donut-seg c-${k}${dim ? ' dim' : ''}" cx="60" cy="60" r="${R}" data-filter="${filter}"
+        stroke-dasharray="${dash.toFixed(3)} ${(CIRC - dash).toFixed(3)}" stroke-dashoffset="${(-offset).toFixed(3)}"
+        transform="rotate(-90 60 60)"><title>${esc(name)}: ${v.toLocaleString()} (${(v * 100 / total).toFixed(1)}%)</title></circle>`;
+      offset += len;
+    });
+    $('donutSvg').innerHTML = svg;
+
+    $('donutLegend').innerHTML = DONUT.map(([k, name], i) => {
+      const v = vals[i];
+      const pct = total ? (v * 100 / total) : 0;
+      const filter = k === 'queued' ? 'queued' : k;
+      return `<li><button type="button" class="${state.status === filter ? 'active' : ''}${v ? '' : ' zero'}" data-filter="${filter}">
+        <i class="sw c-${k}"></i><span class="lg-name">${esc(name)}</span>
+        <span class="lg-val">${v.toLocaleString()}</span><span class="lg-pct">${pct ? pct.toFixed(pct < 10 ? 1 : 0) + '%' : '–'}</span></button></li>`;
+    }).join('');
+  }
+
+  const donutClick = (e) => {
+    const el = e.target.closest('[data-filter]');
+    if (el) setStatus(state.status === el.dataset.filter ? '' : el.dataset.filter);
+  };
+  $('donutSvg').addEventListener('click', donutClick);
+  $('donutLegend').addEventListener('click', donutClick);
+
+  function setHour(h) {
+    state.hour = state.hour === h ? -1 : h;
+    state.page = 1;
+    syncUrl();
+    load();
+  }
+
+  $('hourBars').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-hour]');
+    if (b) setHour(parseInt(b.dataset.hour, 10));
+  });
+  $('hourClear').addEventListener('click', () => setHour(state.hour));
 
   function rowHtml(r) {
     const isEvent = r.kind === 'event';
@@ -136,6 +240,7 @@
     const p = new URLSearchParams();
     p.set('date', state.date);
     if (state.status) p.set('status', state.status);
+    if (state.hour >= 0) p.set('hour', String(state.hour));
     history.replaceState(null, '', '?' + p.toString());
   }
 
@@ -151,6 +256,7 @@
     if (!d) return;
     state.date = d;
     state.page = 1;
+    state.hour = -1;
     if (d !== 'today') $('dateInput').value = d;
     closeDrawer();
     syncUrl();

@@ -25,7 +25,7 @@ LOG_FILE="$BACKUP_DIR/deploy.log"
 PHP_IMAGE="postfix-viewer-php"
 # Paths this tool manages (replaced on update, saved in backups). .env and data/ are never in here.
 MANAGED_DIRS=(app docker)
-MANAGED_FILES=(docker-compose.yml README.md .env.example deploy.sh)
+MANAGED_FILES=(docker-compose.yml README.md CHANGELOG.md .env.example deploy.sh)
 
 ASSUME_YES=0
 WITH_DB=0
@@ -215,7 +215,7 @@ show_changes() {
         diff -u docker-compose.yml "$src/docker-compose.yml" | sed 's/^/    /' | head -n 40 || true
     fi
     local f
-    for f in README.md .env.example deploy.sh; do
+    for f in README.md CHANGELOG.md .env.example deploy.sh; do
         if [ -f "$src/$f" ] && ! cmp -s "$src/$f" "$f"; then echo "  changed  $f"; fi
     done
     if [ -f "$src/.env.example" ] && [ -f .env ]; then
@@ -328,6 +328,10 @@ cmd_update() {
         ok "Already up to date."
         return 0
     fi
+    local vold vnew
+    vold="$(cat app/VERSION 2>/dev/null || echo unknown)"
+    vnew="$(cat "$src/app/VERSION" 2>/dev/null || echo unknown)"
+    info "Version: $vold -> $vnew"
     show_changes "$src"
     confirm "Apply this update?" || die "Cancelled."
 
@@ -342,7 +346,7 @@ cmd_update() {
 
     log_event "update from $(basename "$archive") (backup $(basename "$backup"))"
     git_commit_push
-    ok "Update finished."
+    ok "Update finished: version $(cat app/VERSION 2>/dev/null || echo unknown)"
 }
 
 cmd_pull() {
@@ -436,6 +440,7 @@ cmd_backups() {
 }
 
 cmd_status() {
+    info "Version: $(cat app/VERSION 2>/dev/null || echo unknown)"
     info "Containers"
     compose ps
     echo

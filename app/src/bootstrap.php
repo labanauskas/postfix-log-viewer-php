@@ -9,7 +9,19 @@ date_default_timezone_set(getenv('APP_TZ') ?: (getenv('TZ') ?: 'UTC'));
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/logparser.php';
 require_once __DIR__ . '/mailer.php';
+require_once __DIR__ . '/charts.php';
 require_once __DIR__ . '/report.php';
+
+/** App version from app/VERSION (shown in the sidebar and used by deploy.sh). */
+function app_version(): string
+{
+    static $v = null;
+    if ($v === null) {
+        $v = is_file(APP_ROOT . '/VERSION') ? trim((string)file_get_contents(APP_ROOT . '/VERSION')) : '';
+        $v = $v !== '' ? $v : 'dev';
+    }
+    return $v;
+}
 
 function app_hostname(): string
 {

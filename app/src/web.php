@@ -37,6 +37,7 @@ function is_logged_in(): bool
 function require_login(bool $json = false): void
 {
     if (is_logged_in()) {
+        csrf_token(); // make sure the token is stored before pages close the session early
         return;
     }
     if ($json) {
@@ -159,17 +160,13 @@ function layout_start(string $title, string $active): void
       </div>
     </div>
     <div class="sidebar-footer">
-      <div class="user-card">
-        <div class="avatar"><?= h($initials) ?></div>
-        <div class="user-info">
-          <div class="user-name"><?= h($user) ?></div>
-          <div class="user-role"><?= h(app_hostname()) ?></div>
+      <div class="app-version" title="Postfix Log Viewer <?= h(app_version()) ?> on <?= h(app_hostname()) ?>">
+        <i class="ti ti-tag" aria-hidden="true"></i>
+        <div class="app-version-text">
+          <div class="app-version-num">Version <?= h(app_version()) ?></div>
+          <div class="app-version-host"><?= h(app_hostname()) ?></div>
         </div>
       </div>
-      <a class="nav-item" href="logout.php" style="margin-top:4px;">
-        <i class="ti ti-logout" aria-hidden="true"></i>
-        <span class="nav-item-text">Sign out</span>
-      </a>
     </div>
   </nav>
   <div class="sidebar-overlay" data-action="close-sidebar" id="sidebarOverlay"></div>
@@ -183,7 +180,24 @@ function layout_start(string $title, string $active): void
         <button class="theme-toggle" data-action="theme" aria-label="Toggle dark mode">
           <i class="ti ti-moon" id="themeIcon"></i>
         </button>
-        <div class="avatar" style="margin-left:4px;" title="<?= h($user) ?>"><?= h($initials) ?></div>
+        <div class="user-menu" id="userMenu">
+          <button class="user-btn" type="button" data-action="user-menu" aria-haspopup="true" aria-expanded="false" aria-controls="userDropdown">
+            <span class="avatar"><?= h($initials) ?></span>
+            <span class="user-btn-name"><?= h($user) ?></span>
+            <i class="ti ti-chevron-down" aria-hidden="true"></i>
+          </button>
+          <div class="user-dropdown" id="userDropdown" role="menu" hidden>
+            <div class="user-dropdown-head">
+              <div class="user-dropdown-name"><?= h($user) ?></div>
+              <div class="user-dropdown-sub">Administrator &middot; <?= h(app_hostname()) ?></div>
+            </div>
+            <a class="user-dropdown-item" role="menuitem" href="settings.php"><i class="ti ti-settings" aria-hidden="true"></i> Settings</a>
+            <form method="post" action="logout.php">
+              <?= csrf_field() ?>
+              <button class="user-dropdown-item danger" role="menuitem" type="submit"><i class="ti ti-logout" aria-hidden="true"></i> Sign out</button>
+            </form>
+          </div>
+        </div>
       </div>
     </header>
 <?php

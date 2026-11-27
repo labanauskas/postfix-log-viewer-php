@@ -43,4 +43,21 @@ document.addEventListener('click', function (e) {
   if (a === 'theme') toggleTheme();
   else if (a === 'sidebar') toggleSidebar();
   else if (a === 'close-sidebar') closeMobileSidebar();
+  else if (a === 'user-menu') toggleUserMenu();
+});
+
+/* Top-right user menu */
+function toggleUserMenu(open) {
+  const dd = document.getElementById('userDropdown');
+  const btn = document.querySelector('[data-action="user-menu"]');
+  if (!dd || !btn) return;
+  const show = open === undefined ? dd.hidden : open;
+  dd.hidden = !show;
+  btn.setAttribute('aria-expanded', String(show));
+}
+document.addEventListener('click', function (e) {
+  if (!e.target.closest('#userMenu')) toggleUserMenu(false);
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') toggleUserMenu(false);
 });

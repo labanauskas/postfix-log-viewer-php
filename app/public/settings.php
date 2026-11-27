@@ -71,7 +71,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'report_recipients' => $recipients,
         'report_subject'    => mb_substr($subject, 0, 200),
         'report_details'    => isset($_POST['report_details']) ? '1' : '0',
+        'report_charts'     => isset($_POST['report_charts']) ? '1' : '0',
         'report_max_items'  => (string)$maxItems,
+        'report_weekly_enabled'  => isset($_POST['report_weekly_enabled']) ? '1' : '0',
+        'report_weekly_day'      => (string)max(1, min(7, (int)($_POST['report_weekly_day'] ?? 1))),
+        'report_monthly_enabled' => isset($_POST['report_monthly_enabled']) ? '1' : '0',
         'smtp_host'         => trim((string)($_POST['smtp_host'] ?? '')),
         'smtp_port'         => (string)$port,
         'smtp_security'     => $sec,
@@ -87,7 +91,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('err', implode(' ', $errors));
     } elseif ($action === 'send_now') {
         $d = (string)($_POST['report_date'] ?? '');
-        $res = valid_date($d) ? send_report($d, 'manual') : ['ok' => false, 'message' => 'Pick a valid report date.'];
+        $kind = (string)($_POST['report_kind'] ?? 'daily');
+        if (!isset(REPORT_KINDS[$kind])) {
+            $kind = 'daily';
+        }
+        if (valid_date($d)) {
+            [$from, $to] = report_period($kind, $d);
+            $res = send_report($kind, $from, $to, 'manual');
+        } else {
+            $res = ['ok' => false, 'message' => 'Pick a valid report date.'];
+        }
         flash($res['ok'] ? 'ok' : 'err', ($res['ok'] ? 'Settings saved. ' : 'Settings saved, but report failed: ') . $res['message']);
     } elseif ($action === 'test') {
         $res = send_test_email();
@@ -175,7 +188,7 @@ layout_start('Settings', 'settings');
               <div class="field">
                 <label class="form-label" for="report_subject">Subject</label>
                 <input type="text" id="report_subject" name="report_subject" value="<?= h($s['report_subject']) ?>">
-                <div class="hint">Placeholders: {date} {host}</div>
+                <div class="hint">Placeholders: {date} (day or date range) {host} {period} (Daily / Weekly / Monthly)</div>
               </div>
             </div>
 
@@ -183,6 +196,45 @@ layout_start('Settings', 'settings');
               <input type="checkbox" name="report_details" value="1" <?= $s['report_details'] === '1' ? 'checked' : '' ?>>
               Include list of problem messages
             </label>
+            <label class="checkbox-label">
+              <input type="checkbox" name="report_charts" value="1" <?= $s['report_charts'] === '1' ? 'checked' : '' ?>>
+              Include charts (status donut + mail per hour / per day, as images)
+            </label>
+            <?php if (!charts_available()): ?>
+              <div class="hint">PHP GD is not installed in the container: charts are skipped. Rebuild the image (./deploy.sh restart).</div>
+            <?php endif; ?>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><i class="ti ti-calendar-stats"></i> Weekly &amp; monthly reports</div>
+          <div class="card-body">
+            <div class="hint" style="margin-top:0">Sent at the same time, to the same recipients and through the same SMTP server as the daily report.
+              Include a per-day table, top senders, domains and problems for the whole period.</div>
+            <div class="form-grid">
+              <div class="field">
+                <label class="checkbox-label">
+                  <input type="checkbox" name="report_weekly_enabled" value="1" <?= $s['report_weekly_enabled'] === '1' ? 'checked' : '' ?>>
+                  Send a weekly report
+                </label>
+                <div class="inline-field" style="margin-top:8px">
+                  <label for="report_weekly_day">on</label>
+                  <select id="report_weekly_day" name="report_weekly_day">
+                    <?php foreach ($dayNames as $n => $label): ?>
+                      <option value="<?= $n ?>" <?= (int)$s['report_weekly_day'] === $n ? 'selected' : '' ?>><?= h($label) ?></option>
+                    <?php endforeach; ?>
+                  </select>
+                </div>
+                <div class="hint">Covers the 7 days before that day (on Monday: Mon–Sun of last week).</div>
+              </div>
+              <div class="field">
+                <label class="checkbox-label">
+                  <input type="checkbox" name="report_monthly_enabled" value="1" <?= $s['report_monthly_enabled'] === '1' ? 'checked' : '' ?>>
+                  Send a monthly report
+                </label>
+                <div class="hint">Sent on the 1st of each month, covers the previous calendar month.</div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -235,7 +287,8 @@ layout_start('Settings', 'settings');
               <div class="field">
                 <label class="form-label" for="retention_days">Keep parsed log index (days)</label>
                 <input type="number" id="retention_days" name="retention_days" min="1" max="365" value="<?= h($s['retention_days']) ?>">
-                <div class="hint">Only the SQLite cache is purged. Log files are never touched.</div>
+                <div class="hint">Only the SQLite cache is purged. Log files are never touched.
+                  With weekly reports on, at least 14 days are kept; with monthly reports, at least 62.</div>
               </div>
             </div>
           </div>
@@ -245,8 +298,13 @@ layout_start('Settings', 'settings');
           <button class="btn btn-primary" type="submit" name="action" value="save"><i class="ti ti-device-floppy"></i> Save settings</button>
           <button class="btn btn-ghost" type="submit" name="action" value="test"><i class="ti ti-send"></i> Save &amp; send test e-mail</button>
           <span class="spacer"></span>
-          <label class="inline-field">Report date
-            <input type="date" name="report_date" value="<?= h($yesterday) ?>" max="<?= h(date('Y-m-d')) ?>">
+          <label class="inline-field">Report
+            <select name="report_kind" aria-label="Report type" title="Weekly = 7 days ending on the date. Monthly = month of the date.">
+              <option value="daily">Day</option>
+              <option value="weekly">Week ending</option>
+              <option value="monthly">Month of</option>
+            </select>
+            <input type="date" name="report_date" value="<?= h($yesterday) ?>" max="<?= h(date('Y-m-d')) ?>" aria-label="Report date">
           </label>
           <button class="btn btn-ghost" type="submit" name="action" value="send_now"><i class="ti ti-mail-forward"></i> Save &amp; send report now</button>
         </div>
@@ -258,7 +316,7 @@ layout_start('Settings', 'settings');
           <?php else: ?>
             <div style="overflow-x:auto;">
               <table class="runs" aria-label="Report runs">
-                <thead><tr><th>When</th><th>Report date</th><th>Source</th><th>Result</th><th>Details</th></tr></thead>
+                <thead><tr><th>When</th><th>Period</th><th>Source</th><th>Result</th><th>Details</th></tr></thead>
                 <tbody>
                 <?php foreach ($runs as $r): ?>
                   <tr>

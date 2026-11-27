@@ -90,6 +90,10 @@ function setting_defaults(): array
         'report_subject'    => 'Mail report {date} - {host}',
         'report_details'    => '1',
         'report_max_items'  => '50',
+        'report_charts'     => '1',
+        'report_weekly_enabled'  => '0',
+        'report_weekly_day'      => '1',  // ISO weekday 1=Mon..7=Sun; covers the 7 days before it
+        'report_monthly_enabled' => '0',  // sent on the 1st; covers the previous month
         'smtp_host'         => (string)(getenv('SMTP_HOST') ?: ''),
         'smtp_port'         => (string)(getenv('SMTP_PORT') ?: '25'),
         'smtp_security'     => (string)(getenv('SMTP_SECURITY') ?: 'none'), // none | starttls | ssl

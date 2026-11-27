@@ -577,10 +577,47 @@ function day_stats(string $date): array
     return $out;
 }
 
-function query_messages(string $date, string $status, string $q, string $dir, int $page, int $per): array
+/** Series shown in the hourly chart, and the statuses each one counts. */
+const HOUR_SERIES = [
+    'sent'     => ['sent'],
+    'deferred' => ['deferred'],
+    'failed'   => ['bounced', 'rejected', 'error'],
+    'other'    => ['queued', 'other', 'warning'],
+];
+
+/** Entries per hour (0-23) for one day, split into HOUR_SERIES. */
+function hour_stats(string $date): array
+{
+    $out = [];
+    for ($h = 0; $h < 24; $h++) {
+        $out[$h] = array_fill_keys(array_keys(HOUR_SERIES), 0);
+    }
+    $map = [];
+    foreach (HOUR_SERIES as $series => $statuses) {
+        foreach ($statuses as $s) {
+            $map[$s] = $series;
+        }
+    }
+    $st = db()->prepare('SELECT CAST(substr(ts, 1, 2) AS INTEGER) AS h, status, COUNT(*) AS c
+        FROM messages WHERE date = ? GROUP BY h, status');
+    $st->execute([$date]);
+    foreach ($st as $r) {
+        $h = (int)$r['h'];
+        if ($h >= 0 && $h < 24 && isset($map[$r['status']])) {
+            $out[$h][$map[$r['status']]] += (int)$r['c'];
+        }
+    }
+    return $out;
+}
+
+function query_messages(string $date, string $status, string $q, string $dir, int $page, int $per, int $hour = -1): array
 {
     $where = 'date = :d';
     $p = [':d' => $date];
+    if ($hour >= 0 && $hour <= 23) {
+        $where .= ' AND substr(ts, 1, 2) = :h';
+        $p[':h'] = sprintf('%02d', $hour);
+    }
     $list = $status !== '' ? status_filter_list($status) : null;
     if ($list) {
         $ph = [];

@@ -1,7 +1,12 @@
 <?php
 declare(strict_types=1);
 
-/* Long-running loop: sends the daily report when due, purges old cache once an hour. */
+/*
+ * Long-running loop:
+ *  - sends daily / weekly / monthly reports when due
+ *  - once an hour: indexes yesterday (so weekly/monthly reports keep data after the log is rotated)
+ *    and purges old cache
+ */
 
 require __DIR__ . '/../src/bootstrap.php';
 
@@ -12,7 +17,9 @@ while (true) {
     try {
         run_due_report();
         if (time() - $lastPurge > 3600) {
-            purge_old_data((int)settings()['retention_days']);
+            $s = settings();
+            ensure_day(date('Y-m-d', strtotime('yesterday')));
+            purge_old_data(max((int)$s['retention_days'], report_retention_needed($s)));
             $lastPurge = time();
         }
     } catch (Throwable $e) {

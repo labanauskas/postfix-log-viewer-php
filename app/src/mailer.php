@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/* Minimal SMTP client: plain / STARTTLS / implicit TLS, AUTH LOGIN, multipart/alternative. */
+/* Minimal SMTP client: plain / STARTTLS / implicit TLS, AUTH LOGIN, multipart/alternative (+ inline images). */
 
 function parse_recipients(string $s): array
 {
@@ -19,9 +19,14 @@ function mime_header(string $s): string
     return preg_match('/^[\x20-\x7E]*$/', $s) ? $s : '=?UTF-8?B?' . base64_encode($s) . '?=';
 }
 
-function build_mime(string $from, array $to, string $subject, string $html, string $text): string
+/**
+ * Build the message. $inline: [content-id => PNG bytes]; the HTML refers to them as src="cid:<content-id>".
+ * Structure: multipart/alternative { text/plain, html } where html is multipart/related when there are images.
+ */
+function build_mime(string $from, array $to, string $subject, string $html, string $text, array $inline = []): string
 {
-    $b = 'pfv_' . bin2hex(random_bytes(12));
+    $alt = 'pfv_' . bin2hex(random_bytes(12));
+    $rel = 'pfv_' . bin2hex(random_bytes(12));
     $domain = substr(strrchr($from, '@') ?: '@localhost', 1);
     $h = [
         'Date: ' . date('r'),
@@ -31,16 +36,28 @@ function build_mime(string $from, array $to, string $subject, string $html, stri
         'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . $domain . '>',
         'MIME-Version: 1.0',
         'Auto-Submitted: auto-generated',
-        'Content-Type: multipart/alternative; boundary="' . $b . '"',
+        'Content-Type: multipart/alternative; boundary="' . $alt . '"',
     ];
-    $part = static fn(string $type, string $body) =>
-        "--$b\r\nContent-Type: $type; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
-        . chunk_split(base64_encode($body), 76, "\r\n");
+    $b64 = static fn(string $s): string => chunk_split(base64_encode($s), 76, "\r\n");
+    $textPart = "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . $b64($text);
+    $htmlPart = "Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . $b64($html);
+
+    if ($inline) {
+        $related = "--$rel\r\n" . $htmlPart;
+        foreach ($inline as $cid => $png) {
+            $related .= "--$rel\r\nContent-Type: image/png; name=\"$cid.png\"\r\nContent-Transfer-Encoding: base64\r\n"
+                . "Content-ID: <$cid>\r\nContent-Disposition: inline; filename=\"" . preg_replace('/@.*/', '', $cid) . ".png\"\r\n\r\n"
+                . $b64($png);
+        }
+        $related .= "--$rel--\r\n";
+        $htmlPart = "Content-Type: multipart/related; type=\"text/html\"; boundary=\"$rel\"\r\n\r\n" . $related;
+    }
+
     return implode("\r\n", $h) . "\r\n\r\n"
-        . $part('text/plain', $text) . $part('text/html', $html) . "--$b--\r\n";
+        . "--$alt\r\n" . $textPart . "--$alt\r\n" . $htmlPart . "--$alt--\r\n";
 }
 
-function smtp_send(array $cfg, string $from, array $to, string $subject, string $html, string $text): void
+function smtp_send(array $cfg, string $from, array $to, string $subject, string $html, string $text, array $inline = []): void
 {
     $host = trim((string)$cfg['smtp_host']);
     $port = (int)$cfg['smtp_port'];
@@ -110,7 +127,7 @@ function smtp_send(array $cfg, string $from, array $to, string $subject, string 
             $cmd("RCPT TO:<$r>", [250, 251], "RCPT TO <$r>");
         }
         $cmd('DATA', [354]);
-        $msg = build_mime($from, $to, $subject, $html, $text);
+        $msg = build_mime($from, $to, $subject, $html, $text, $inline);
         $msg = preg_replace('/^\./m', '..', $msg);
         fwrite($fp, $msg . "\r\n.\r\n");
         $r = $read();

@@ -1,4 +1,4 @@
-# Postfix Log Viewer with PHP
+# Postfix Log Viewer
 
 Small PHP + nginx + SQLite app (no frameworks) for browsing Postfix `/var/log/mail.log`, with charts and
 daily / weekly / monthly e-mail reports.
